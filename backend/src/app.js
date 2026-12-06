@@ -22,13 +22,25 @@ export function createApp() {
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     })
   );
-  const allowedOrigins = env.CORS_ORIGIN.split(',')
+  const allowedOriginPatterns = env.CORS_ORIGIN.split(',')
     .map((origin) => origin.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((pattern) => {
+      if (!pattern.includes('*')) return pattern;
+      const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[a-zA-Z0-9-]+');
+      return new RegExp(`^${escaped}$`);
+    });
 
   app.use(
     cors({
-      origin: allowedOrigins,
+      origin(origin, callback) {
+        if (!origin) return callback(null, true);
+        const normalized = origin.replace(/\/+$/, '');
+        const allowed = allowedOriginPatterns.some((rule) =>
+          typeof rule === 'string' ? rule === normalized : rule.test(normalized)
+        );
+        return callback(null, allowed);
+      },
       credentials: true,
     })
   );
