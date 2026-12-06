@@ -1,0 +1,544 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum RoleCode {
+  STUDENT
+  FACULTY
+  SECURITY_GUARD
+  DEPARTMENT_STAFF
+  SUPER_ADMIN
+}
+
+enum ItemCategory {
+  ELECTRONICS
+  ID_CARDS_DOCUMENTS
+  KEYS
+  WALLETS_BAGS
+  BOOKS_NOTES
+  ACCESSORIES_WATCHES
+  CLOTHING
+  BOTTLES_UMBRELLAS
+  OTHER
+}
+
+enum ItemSensitivity {
+  STANDARD
+  HIGH_VALUE
+  SENSITIVE_ID
+  URGENT
+}
+
+enum LostItemStatus {
+  OPEN
+  POTENTIAL_MATCH
+  CLAIM_IN_PROGRESS
+  RECOVERED
+  CLOSED
+  ARCHIVED
+}
+
+enum FoundItemStatus {
+  REPORTED
+  PENDING_DEPT_RECEIPT
+  IN_CUSTODY
+  POTENTIAL_MATCH
+  CLAIM_REVIEW
+  READY_FOR_HANDOVER
+  RETURNED
+  ARCHIVED_UNCLAIMED
+}
+
+enum ImageStorageProvider {
+  CLOUDINARY
+  PRIVATE_LOCAL
+}
+
+enum ImageTargetType {
+  LOST_ITEM
+  FOUND_ITEM
+}
+
+enum MatchStatus {
+  PENDING_REVIEW
+  AUTHORIZED_LEAD
+  DISMISSED
+  CLAIM_SUBMITTED
+  RESOLVED
+}
+
+enum ClaimStatus {
+  SUBMITTED
+  VERIFICATION_REQUIRED
+  VERIFICATION_SUBMITTED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum CaseStatus {
+  OPEN
+  UNDER_VERIFICATION
+  MULTI_CLAIM_HOLD
+  APPROVED_FOR_HANDOVER
+  CLOSED_RETURNED
+  CLOSED_REJECTED
+}
+
+model User {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  fullName     String     @map("full_name")
+  passwordHash String     @map("password_hash")
+  department   String?
+  campusId     String?    @unique @map("campus_id")
+  isActive     Boolean    @default(true) @map("is_active")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  userRoles             UserRole[]
+  refreshTokens         RefreshToken[]
+  auditLogs             AuditLog[]     @relation("AuditActor")
+  lostItems              LostItem[]     @relation("LostReporter")
+  foundItems             FoundItem[]    @relation("FoundFinder")
+  acknowledgedFoundItems FoundItem[]    @relation("FoundAcknowledgedBy")
+  uploadedImages         ItemImage[]    @relation("ImageUploader")
+  reviewedMatches        ItemMatch[]            @relation("MatchReviewer")
+  matchAccesses          MatchAccess[]
+  notifications          Notification[]
+  claims                 Claim[]                @relation("ClaimantUser")
+  reviewedClaims         Claim[]                @relation("ClaimReviewer")
+  askedQuestions         VerificationQuestion[] @relation("QuestionAsker")
+  verificationResponses  VerificationResponse[] @relation("QuestionResponder")
+  assignedCases          RecoveryCase[]         @relation("CaseAssignee")
+  caseAssignments        CaseAssignment[]       @relation("CaseAssignedStaff")
+  custodyFrom            CustodyRecord[]        @relation("CustodyFromUser")
+  custodyTo              CustodyRecord[]        @relation("CustodyToUser")
+  custodyRecorded        CustodyRecord[]        @relation("CustodyRecorder")
+  handoversReceived      Handover[]             @relation("HandoverRecipient")
+  handoversAuthorized    Handover[]             @relation("HandoverAuthorizer")
+  handoversCompleted     Handover[]             @relation("HandoverCompleter")
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  userAgent String?   @map("user_agent")
+  ipAddress String?   @map("ip_address")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model Role {
+  id          String           @id @default(uuid())
+  code        RoleCode         @unique
+  name        String
+  description String?
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid())
+  code        String           @unique
+  description String?
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model UserRole {
+  userId     String   @map("user_id")
+  roleId     String   @map("role_id")
+  assignedAt DateTime @default(now()) @map("assigned_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  roleId       String @map("role_id")
+  permissionId String @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?  @map("actor_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  metadata   Json?
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model CampusLocation {
+  id             String   @id @default(uuid())
+  code           String   @unique
+  name           String
+  building       String
+  zoneType       String   @map("zone_type")
+  proximityGroup String   @map("proximity_group")
+  aliases        String[] @default([])
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  lostItems  LostItem[]
+  foundItems FoundItem[]
+
+  @@index([proximityGroup])
+  @@map("campus_locations")
+}
+
+model LostItem {
+  id                  String          @id @default(uuid())
+  referenceCode       String          @unique @map("reference_code")
+  reporterId          String          @map("reporter_id")
+  itemName            String          @map("item_name")
+  category            ItemCategory    @default(OTHER)
+  sensitivityLevel    ItemSensitivity @default(STANDARD) @map("sensitivity_level")
+  description         String?
+  colour              String?
+  locationId          String?         @map("location_id")
+  locationDetail      String?         @map("location_detail")
+  approximateLostAt   DateTime?       @map("approximate_lost_at")
+  distinctiveFeatures String?         @map("distinctive_features")
+  maskedIdentifier    String?         @map("masked_identifier")
+  additionalNotes     String?         @map("additional_notes")
+  status              LostItemStatus  @default(OPEN)
+  closedReason        String?         @map("closed_reason")
+  closedAt            DateTime?       @map("closed_at")
+  createdAt           DateTime        @default(now()) @map("created_at")
+  updatedAt           DateTime        @updatedAt @map("updated_at")
+
+  reporter User            @relation("LostReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  location CampusLocation? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  images   ItemImage[]
+  matches  ItemMatch[]
+  claims   Claim[]
+
+  @@index([reporterId])
+  @@index([category, status])
+  @@index([locationId])
+  @@index([createdAt])
+  @@map("lost_items")
+}
+
+model FoundItem {
+  id                      String          @id @default(uuid())
+  referenceCode           String          @unique @map("reference_code")
+  finderId                String          @map("finder_id")
+  itemName                String          @map("item_name")
+  category                ItemCategory    @default(OTHER)
+  sensitivityLevel        ItemSensitivity @default(STANDARD) @map("sensitivity_level")
+  description             String?
+  colour                  String?
+  visibleCharacteristics  String?         @map("visible_characteristics")
+  maskedIdentifier        String?         @map("masked_identifier")
+  locationId              String?         @map("location_id")
+  discoveryLocationDetail String?         @map("discovery_location_detail")
+  discoveredAt            DateTime        @map("discovered_at")
+  intakeMode              String          @default("STANDARD") @map("intake_mode")
+  dropoffDesk             String?         @map("dropoff_desk")
+  storageLocation         String?         @map("storage_location")
+  acknowledgedById        String?         @map("acknowledged_by_id")
+  acknowledgedAt          DateTime?       @map("acknowledged_at")
+  retentionExpiresAt      DateTime?       @map("retention_expires_at")
+  status                  FoundItemStatus @default(REPORTED)
+  createdAt               DateTime        @default(now()) @map("created_at")
+  updatedAt               DateTime        @updatedAt @map("updated_at")
+
+  finder         User            @relation("FoundFinder", fields: [finderId], references: [id], onDelete: Cascade)
+  acknowledgedBy User?           @relation("FoundAcknowledgedBy", fields: [acknowledgedById], references: [id], onDelete: SetNull)
+  location       CampusLocation? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  images         ItemImage[]
+  matches        ItemMatch[]
+  claims         Claim[]
+  recoveryCase   RecoveryCase?
+  custodyRecords CustodyRecord[]
+  handover       Handover?
+
+  @@index([finderId])
+  @@index([category, status])
+  @@index([locationId])
+  @@index([retentionExpiresAt])
+  @@index([createdAt])
+  @@map("found_items")
+}
+
+model ItemImage {
+  id              String               @id @default(uuid())
+  targetType      ImageTargetType      @map("target_type")
+  lostItemId      String?              @map("lost_item_id")
+  foundItemId     String?              @map("found_item_id")
+  uploadedById    String               @map("uploaded_by_id")
+  storageProvider ImageStorageProvider @map("storage_provider")
+  assetKey        String               @map("asset_key")
+  mimeType        String               @map("mime_type")
+  byteSize        Int                  @map("byte_size")
+  exifStripped    Boolean              @default(true) @map("exif_stripped")
+  isRestricted    Boolean              @default(true) @map("is_restricted")
+  createdAt       DateTime             @default(now()) @map("created_at")
+
+  lostItem   LostItem?  @relation(fields: [lostItemId], references: [id], onDelete: Cascade)
+  foundItem  FoundItem? @relation(fields: [foundItemId], references: [id], onDelete: Cascade)
+  uploadedBy User       @relation("ImageUploader", fields: [uploadedById], references: [id], onDelete: Cascade)
+
+  @@index([lostItemId])
+  @@index([foundItemId])
+  @@map("item_images")
+}
+
+model ItemMatch {
+  id              String      @id @default(uuid())
+  lostItemId      String      @map("lost_item_id")
+  foundItemId     String      @map("found_item_id")
+  score           Float
+  confidenceBand  String      @map("confidence_band")
+  factorBreakdown Json        @map("factor_breakdown")
+  reasons         String[]    @default([])
+  status          MatchStatus @default(PENDING_REVIEW)
+  reviewedById    String?     @map("reviewed_by_id")
+  reviewedAt      DateTime?   @map("reviewed_at")
+  reviewNotes     String?     @map("review_notes")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  lostItem   LostItem      @relation(fields: [lostItemId], references: [id], onDelete: Cascade)
+  foundItem  FoundItem     @relation(fields: [foundItemId], references: [id], onDelete: Cascade)
+  reviewedBy User?         @relation("MatchReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  accessList MatchAccess[]
+  claims     Claim[]
+
+  @@unique([lostItemId, foundItemId])
+  @@index([status, score])
+  @@map("item_matches")
+}
+
+model MatchAccess {
+  id          String   @id @default(uuid())
+  matchId     String   @map("match_id")
+  userId      String   @map("user_id")
+  accessRole  String   @map("access_role")
+  canViewLead Boolean  @default(true) @map("can_view_lead")
+  grantedAt   DateTime @default(now()) @map("granted_at")
+
+  match ItemMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, userId])
+  @@index([userId])
+  @@map("match_access")
+}
+
+model Notification {
+  id         String    @id @default(uuid())
+  userId     String    @map("user_id")
+  type       String
+  title      String
+  message    String
+  entityType String?   @map("entity_type")
+  entityId   String?   @map("entity_id")
+  isRead     Boolean   @default(false) @map("is_read")
+  readAt     DateTime? @map("read_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+model RecoveryCase {
+  id                String     @id @default(uuid())
+  caseNumber        String     @unique @map("case_number")
+  foundItemId       String     @unique @map("found_item_id")
+  status            CaseStatus @default(OPEN)
+  assignedToId      String?    @map("assigned_to_id")
+  internalNotes     String?    @map("internal_notes")
+  resolutionSummary String?    @map("resolution_summary")
+  resolvedAt        DateTime?  @map("resolved_at")
+  createdAt         DateTime   @default(now()) @map("created_at")
+  updatedAt         DateTime   @updatedAt @map("updated_at")
+
+  foundItem      FoundItem        @relation(fields: [foundItemId], references: [id], onDelete: Cascade)
+  assignedTo     User?            @relation("CaseAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  claims         Claim[]
+  assignments    CaseAssignment[]
+  custodyRecords CustodyRecord[]
+  handover       Handover?
+
+  @@index([status])
+  @@map("cases")
+}
+
+model CaseAssignment {
+  id           String   @id @default(uuid())
+  caseId       String   @map("case_id")
+  staffId      String   @map("staff_id")
+  assignedById String?  @map("assigned_by_id")
+  assignedAt   DateTime @default(now()) @map("assigned_at")
+
+  recoveryCase RecoveryCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  staff        User         @relation("CaseAssignedStaff", fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([caseId])
+  @@index([staffId])
+  @@map("case_assignments")
+}
+
+model Claim {
+  id                  String      @id @default(uuid())
+  referenceCode       String      @unique @map("reference_code")
+  caseId              String?     @map("case_id")
+  matchId             String?     @map("match_id")
+  lostItemId          String?     @map("lost_item_id")
+  foundItemId         String      @map("found_item_id")
+  claimantId          String      @map("claimant_id")
+  claimantStatement   String      @map("claimant_statement")
+  status              ClaimStatus @default(SUBMITTED)
+  isMultiClaimFlagged Boolean     @default(false) @map("is_multi_claim_flagged")
+  reviewedById        String?     @map("reviewed_by_id")
+  reviewedAt          DateTime?   @map("reviewed_at")
+  decisionNotes       String?     @map("decision_notes")
+  rejectionReason     String?     @map("rejection_reason")
+  createdAt           DateTime    @default(now()) @map("created_at")
+  updatedAt           DateTime    @updatedAt @map("updated_at")
+
+  recoveryCase          RecoveryCase?          @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  match                 ItemMatch?             @relation(fields: [matchId], references: [id], onDelete: SetNull)
+  lostItem              LostItem?              @relation(fields: [lostItemId], references: [id], onDelete: SetNull)
+  foundItem             FoundItem              @relation(fields: [foundItemId], references: [id], onDelete: Cascade)
+  claimant              User                   @relation("ClaimantUser", fields: [claimantId], references: [id], onDelete: Cascade)
+  reviewedBy            User?                  @relation("ClaimReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  verificationQuestions VerificationQuestion[]
+  verificationResponses VerificationResponse[]
+  handover              Handover?
+
+  @@index([foundItemId, status])
+  @@index([claimantId, status])
+  @@index([caseId])
+  @@map("claims")
+}
+
+model VerificationQuestion {
+  id           String   @id @default(uuid())
+  claimId      String   @map("claim_id")
+  askedById    String   @map("asked_by_id")
+  question     String
+  expectedHint String?  @map("expected_hint")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  claim     Claim                  @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  askedBy   User                   @relation("QuestionAsker", fields: [askedById], references: [id], onDelete: Cascade)
+  responses VerificationResponse[]
+
+  @@index([claimId])
+  @@map("verification_questions")
+}
+
+model VerificationResponse {
+  id          String   @id @default(uuid())
+  questionId  String   @map("question_id")
+  claimId     String   @map("claim_id")
+  responderId String   @map("responder_id")
+  answer      String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  question  VerificationQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  claim     Claim                @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  responder User                 @relation("QuestionResponder", fields: [responderId], references: [id], onDelete: Cascade)
+
+  @@index([claimId])
+  @@index([questionId])
+  @@map("verification_responses")
+}
+
+model CustodyRecord {
+  id              String   @id @default(uuid())
+  foundItemId     String   @map("found_item_id")
+  caseId          String?  @map("case_id")
+  fromUserId      String?  @map("from_user_id")
+  toUserId        String?  @map("to_user_id")
+  action          String
+  storageLocation String?  @map("storage_location")
+  notes           String?
+  recordedById    String   @map("recorded_by_id")
+  recordedAt      DateTime @default(now()) @map("recorded_at")
+
+  foundItem    FoundItem     @relation(fields: [foundItemId], references: [id], onDelete: Cascade)
+  recoveryCase RecoveryCase? @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  fromUser     User?         @relation("CustodyFromUser", fields: [fromUserId], references: [id], onDelete: SetNull)
+  toUser       User?         @relation("CustodyToUser", fields: [toUserId], references: [id], onDelete: SetNull)
+  recordedBy   User          @relation("CustodyRecorder", fields: [recordedById], references: [id], onDelete: Cascade)
+
+  @@index([foundItemId, recordedAt])
+  @@index([caseId])
+  @@map("custody_records")
+}
+
+model Handover {
+  id                 String    @id @default(uuid())
+  caseId             String    @unique @map("case_id")
+  claimId            String    @unique @map("claim_id")
+  foundItemId        String    @unique @map("found_item_id")
+  recipientId        String    @map("recipient_id")
+  authorizedById     String    @map("authorized_by_id")
+  completedById      String?   @map("completed_by_id")
+  handoverPinHash    String    @map("handover_pin_hash")
+  idDocumentVerified Boolean   @default(false) @map("id_document_verified")
+  idDocumentType     String?   @map("id_document_type")
+  idLast4            String?   @map("id_last4")
+  handoverNotes      String?   @map("handover_notes")
+  authorizedAt       DateTime  @default(now()) @map("authorized_at")
+  completedAt        DateTime? @map("completed_at")
+
+  recoveryCase RecoveryCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  claim        Claim        @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  foundItem    FoundItem    @relation(fields: [foundItemId], references: [id], onDelete: Cascade)
+  recipient    User         @relation("HandoverRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  authorizedBy User         @relation("HandoverAuthorizer", fields: [authorizedById], references: [id], onDelete: Cascade)
+  completedBy  User?        @relation("HandoverCompleter", fields: [completedById], references: [id], onDelete: SetNull)
+
+  @@map("handovers")
+}
