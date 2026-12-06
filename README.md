@@ -140,4 +140,4 @@ npm run build
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+Copyright © 2026 Vansh Raut. **All Rights Reserved** — see [LICENSE](LICENSE). Source code is published for portfolio review and recruiter evaluation only; copying, modification, or redistribution is not permitted without written permission.
